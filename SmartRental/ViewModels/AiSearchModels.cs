@@ -25,6 +25,12 @@ public class AiSearchResult
     [JsonPropertyName("tienNghi")]
     public List<string> TienNghi { get; set; } = new();
 
+    [JsonPropertyName("excludedAmenities")]
+    public List<string> ExcludedAmenities { get; set; } = new();
+
+    [JsonPropertyName("amenityMatchMode")]
+    public string AmenityMatchMode { get; set; } = "all";
+
     [JsonPropertyName("nearPlace")]
     public string? NearPlace { get; set; }
 

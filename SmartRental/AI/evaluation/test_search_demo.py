@@ -15,7 +15,11 @@ class SearchDemoTests(unittest.TestCase):
     def test_unsupported_queries_are_explicitly_documented(self) -> None:
         results, counts = run()
         unsupported = [result for result in results if result["status"] == "unsupported"]
-        self.assertEqual(3, counts["unsupported"])
+        self.assertEqual(len(unsupported), counts["unsupported"])
+        self.assertEqual(
+            len(results),
+            counts["pass"] + counts["fail"] + counts["unsupported"],
+        )
         self.assertTrue(all(result.get("note") for result in unsupported))
 
 

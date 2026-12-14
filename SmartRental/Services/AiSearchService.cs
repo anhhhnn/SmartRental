@@ -44,6 +44,8 @@ public class AiSearchService
             if (result is not null)
             {
                 result.TienNghi ??= new List<string>();
+                result.ExcludedAmenities ??= new List<string>();
+                result.AmenityMatchMode = result.AmenityMatchMode == "any" ? "any" : "all";
             }
 
             return result;

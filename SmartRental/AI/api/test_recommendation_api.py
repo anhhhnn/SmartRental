@@ -5,6 +5,7 @@ import unittest
 from fastapi.testclient import TestClient
 
 from main import app
+from recommendation.recommendation_service import RecommendationService
 
 
 class RecommendationApiTests(unittest.TestCase):
@@ -100,6 +101,69 @@ class RecommendationApiTests(unittest.TestCase):
             },
             response.json(),
         )
+
+    def test_catalog_and_user_sync_endpoints_refresh_data(self) -> None:
+        user_id = "sync-api-user"
+        service = app.state.recommendation_service
+        original_rooms = [
+            {
+                "roomId": room.room_id,
+                "area": room.area,
+                "price": room.price,
+                "size": room.size,
+                "capacity": room.capacity,
+                "amenities": list(room.amenities),
+                "isVisible": room.is_visible,
+            }
+            for room in service.rooms
+        ]
+        try:
+            catalog_response = self.client.post(
+                "/sync/catalog",
+                json={
+                    "rooms": [
+                        {
+                            "roomId": 1,
+                            "area": "Tan Thinh",
+                            "price": 1500000,
+                            "size": 24,
+                            "capacity": 2,
+                            "amenities": ["Nong lanh", "Wifi"],
+                            "isVisible": True,
+                        }
+                    ]
+                },
+            )
+            self.assertEqual(200, catalog_response.status_code)
+
+            user_response = self.client.post(
+                "/sync/user",
+                json={
+                    "userId": user_id,
+                    "interactions": [
+                        {
+                            "roomId": 1,
+                            "views": 8,
+                            "favorite": True,
+                            "booking": False,
+                            "rating": 5,
+                        }
+                    ],
+                },
+            )
+            self.assertEqual(200, user_response.status_code)
+
+            recommendation = self.client.get(
+                f"/recommend/{user_id}",
+                params={"top_n": 3, "exclude_seen": False},
+            )
+            self.assertEqual(200, recommendation.status_code)
+            payload = recommendation.json()
+            self.assertFalse(payload["coldStart"])
+            self.assertEqual(["Tan Thinh"], payload["profile"]["topAreas"])
+        finally:
+            self.client.post("/sync/catalog", json={"rooms": original_rooms})
+            app.state.recommendation_service = RecommendationService()
 
 
 if __name__ == "__main__":

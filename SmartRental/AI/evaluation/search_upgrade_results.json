@@ -1,0 +1,36 @@
+{
+  "demo_26": {
+    "total": 26,
+    "passed": 26,
+    "failed": 0,
+    "unsupported": 0,
+    "failures": []
+  },
+  "extended": {
+    "total": 127,
+    "passed": 127,
+    "failed": 0,
+    "failures": []
+  },
+  "api": {
+    "passed": 127,
+    "failed": 0,
+    "failures": []
+  },
+  "performance": {
+    "direct_parser": {
+      "samples": 127,
+      "mean_ms": 2.9961031495914776,
+      "median_ms": 2.2452000011981,
+      "p95_ms": 6.369799997628434,
+      "max_ms": 7.425600000715349
+    },
+    "fastapi_testclient_round_trip": {
+      "samples": 127,
+      "mean_ms": 7.8554181102766405,
+      "median_ms": 6.988500001170905,
+      "p95_ms": 11.154200001328718,
+      "max_ms": 11.488699998153606
+    }
+  }
+}

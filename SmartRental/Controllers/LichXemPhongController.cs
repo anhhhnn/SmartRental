@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using SmartRental.Data;
 using SmartRental.Models;
 using SmartRental.Security;
+using SmartRental.Services;
 
 namespace SmartRental.Controllers;
 
@@ -19,11 +20,16 @@ public class LichXemPhongController : Controller
 
     private readonly ApplicationDbContext _db;
     private readonly UserManager<ApplicationUser> _users;
+    private readonly RecommendationChangeTracker _recommendationChangeTracker;
 
-    public LichXemPhongController(ApplicationDbContext db, UserManager<ApplicationUser> users)
+    public LichXemPhongController(
+        ApplicationDbContext db,
+        UserManager<ApplicationUser> users,
+        RecommendationChangeTracker recommendationChangeTracker)
     {
         _db = db;
         _users = users;
+        _recommendationChangeTracker = recommendationChangeTracker;
     }
 
     public async Task<IActionResult> Index(string? status)
@@ -127,6 +133,7 @@ public class LichXemPhongController : Controller
 
         await _db.SaveChangesAsync();
         await transaction.CommitAsync();
+        _recommendationChangeTracker.MarkUserDirty(uid);
         TempData["Success"] = "Đã gửi yêu cầu đặt lịch xem phòng.";
         return RedirectToAction("Index", "Messages", new { id = conversation.Id });
     }
@@ -183,6 +190,7 @@ public class LichXemPhongController : Controller
         });
 
         await _db.SaveChangesAsync();
+        _recommendationChangeTracker.MarkUserDirty(booking.NguoiThueId);
         return RedirectToAction("Index", "Messages", new { id = conversation.Id });
     }
 
@@ -225,6 +233,7 @@ public class LichXemPhongController : Controller
         });
 
         await _db.SaveChangesAsync();
+        _recommendationChangeTracker.MarkUserDirty(uid);
         return RedirectToAction("Index", "Messages", new { id = conversation.Id });
     }
 

@@ -6,6 +6,7 @@ using SmartRental.Data;
 using SmartRental.Models;
 using SmartRental.Security;
 using SmartRental.ViewModels.Admin;
+using SmartRental.Services;
 
 namespace SmartRental.Controllers
 {
@@ -16,15 +17,18 @@ namespace SmartRental.Controllers
         private readonly ApplicationDbContext _context;
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly ILogger<AdminController> _logger;
+        private readonly RecommendationChangeTracker _recommendationChangeTracker;
 
         public AdminController(
             ApplicationDbContext context,
             UserManager<ApplicationUser> userManager,
-            ILogger<AdminController> logger)
+            ILogger<AdminController> logger,
+            RecommendationChangeTracker recommendationChangeTracker)
         {
             _context = context;
             _userManager = userManager;
             _logger = logger;
+            _recommendationChangeTracker = recommendationChangeTracker;
         }
 
         [HttpGet("/Admin")]
@@ -92,27 +96,63 @@ namespace SmartRental.Controllers
                 .Select(group => new { Status = group.Key, Count = group.Count() })
                 .ToDictionaryAsync(item => item.Status, item => item.Count);
 
-            var topRooms = await _context.Phongtros
+            var viewCounts = await _context.LichSuXems
                 .AsNoTracking()
+                .GroupBy(view => view.PhongtroId)
+                .Select(group => new
+                {
+                    RoomId = group.Key,
+                    Count = group.Sum(view => (long?)view.SoLanXem) ?? 0
+                })
+                .ToDictionaryAsync(item => item.RoomId, item => item.Count);
+            var favoriteCounts = await _context.YeuThichs
+                .AsNoTracking()
+                .GroupBy(favorite => favorite.PhongtroId)
+                .Select(group => new { RoomId = group.Key, Count = group.Count() })
+                .ToDictionaryAsync(item => item.RoomId, item => item.Count);
+            var ratingAverages = await _context.DanhGias
+                .AsNoTracking()
+                .GroupBy(review => review.PhongtroId)
+                .Select(group => new
+                {
+                    RoomId = group.Key,
+                    AverageRating = group.Average(review => (double?)review.SoSao)
+                })
+                .ToDictionaryAsync(item => item.RoomId, item => item.AverageRating);
+
+            var roomSummaries = await _context.Phongtros
+                .AsNoTracking()
+                .Select(room => new
+                {
+                    room.Id,
+                    room.TieuDe,
+                    OwnerName = room.Owner == null
+                        ? "Chưa gán chủ trọ"
+                        : (room.Owner.HoTen ?? room.Owner.Email ?? room.Owner.UserName ?? "Chưa đặt tên"),
+                    room.HinhAnh,
+                    room.Gia,
+                    room.SoLuongPhong
+                })
+                .ToListAsync();
+
+            var topRooms = roomSummaries
                 .Select(room => new AdminTopRoomViewModel
                 {
                     Id = room.Id,
                     Title = room.TieuDe,
-                    OwnerName = room.Owner == null
-                        ? "Chưa gán chủ trọ"
-                        : (room.Owner.HoTen ?? room.Owner.Email ?? room.Owner.UserName ?? "Chưa đặt tên"),
+                    OwnerName = room.OwnerName,
                     ImageUrl = room.HinhAnh,
                     Price = room.Gia,
-                    ViewCount = room.LichSuXems.Sum(view => (long?)view.SoLanXem) ?? 0,
-                    FavoriteCount = room.YeuThichs.Count,
-                    AverageRating = room.DanhGias.Average(review => (double?)review.SoSao),
+                    ViewCount = viewCounts.GetValueOrDefault(room.Id),
+                    FavoriteCount = favoriteCounts.GetValueOrDefault(room.Id),
+                    AverageRating = ratingAverages.GetValueOrDefault(room.Id),
                     RoomQuantity = room.SoLuongPhong
                 })
                 .OrderByDescending(room => room.ViewCount)
                 .ThenByDescending(room => room.FavoriteCount)
                 .ThenBy(room => room.Id)
                 .Take(5)
-                .ToListAsync();
+                .ToList();
 
             var recentRooms = await _context.Phongtros
                 .AsNoTracking()
@@ -271,6 +311,7 @@ namespace SmartRental.Controllers
             if (room == null) return NotFound();
             room.IsVisible = !room.IsVisible;
             await _context.SaveChangesAsync();
+            _recommendationChangeTracker.MarkCatalogDirty();
             TempData["Success"] = room.IsVisible ? "Đã hiển thị tin phòng trọ." : "Đã ẩn tin phòng trọ.";
             return RedirectToAction(nameof(Rooms));
         }
@@ -289,6 +330,7 @@ namespace SmartRental.Controllers
                 messages.ForEach(x => x.PhongtroId = null);
                 _context.Phongtros.Remove(room);
                 await _context.SaveChangesAsync();
+                _recommendationChangeTracker.MarkCatalogDirty();
                 await transaction.CommitAsync();
                 DeleteUploadFiles(paths);
                 TempData["Success"] = "Đã xóa phòng và dữ liệu phụ thuộc; lịch sử chat được giữ lại.";
@@ -357,6 +399,8 @@ namespace SmartRental.Controllers
                 var result = await _userManager.DeleteAsync(user);
                 if (!result.Succeeded) throw new InvalidOperationException(string.Join(" ", result.Errors.Select(x => x.Description)));
                 await transaction.CommitAsync();
+                _recommendationChangeTracker.MarkUserDirty(id);
+                _recommendationChangeTracker.MarkCatalogDirty();
                 DeleteUploadFiles(files);
                 TempData["Success"] = "Đã xóa tài khoản cùng dữ liệu liên quan.";
             }
@@ -491,6 +535,7 @@ namespace SmartRental.Controllers
             if (review == null) return NotFound();
             _context.DanhGias.Remove(review);
             await _context.SaveChangesAsync();
+            _recommendationChangeTracker.MarkUserDirty(userId);
             TempData["Success"] = "Đã xóa đánh giá.";
             return RedirectToAction(nameof(Reviews));
         }

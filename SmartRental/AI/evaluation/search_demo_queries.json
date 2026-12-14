@@ -24,11 +24,11 @@
 
   {"id":"combined-01","category":"Kết hợp","query":"tìm phòng từ 1 đến 2 triệu cho 2 người có wifi gần ICTU trong 3km","supported":true,"expected":{"minPrice":1000000,"maxPrice":2000000,"soNguoi":2,"tienNghiContains":["wifi"],"nearPlace":"Đại học Công nghệ Thông tin và Truyền thông","maxDistanceKm":3,"khuVuc":null}},
   {"id":"combined-02","category":"Kết hợp","query":"phòng dưới 1,8 triệu cho 3 người có giường ở Tân Thịnh","supported":true,"expected":{"maxPrice":1800000,"soNguoi":3,"tienNghiContains":["giường"],"khuVuc":"Tân Thịnh"}},
-  {"id":"combined-03","category":"Kết hợp","query":"phòng trên 1 triệu có wifi điều hòa khu Đồng Quang","supported":false,"note":"Area classifier chưa đủ confidence khi câu đồng thời có giá và nhiều tiện nghi; không đổi model chỉ để pass demo."},
+  {"id":"combined-03","category":"Kết hợp","query":"phòng trên 1 triệu có wifi điều hòa khu Đồng Quang","supported":true,"expected":{"minPrice":1000000,"tienNghiContains":["wifi","điều hòa"],"khuVuc":"Đồng Quang"}},
   {"id":"combined-04","category":"Kết hợp","query":"tìm phòng 2 triệu cho 2 người gần ngoại ngữ 2km","supported":true,"expected":{"maxPrice":2000000,"soNguoi":2,"nearPlace":"Trường Ngoại ngữ","maxDistanceKm":2,"khuVuc":null}},
 
   {"id":"natural-01","category":"Tự nhiên/không dấu","query":"tim tro gan ngoai ngu 2km","supported":true,"expected":{"nearPlace":"Trường Ngoại ngữ","maxDistanceKm":2,"khuVuc":null}},
   {"id":"natural-02","category":"Tự nhiên/không dấu","query":"phong co wifi va dieu hoa","supported":true,"expected":{"tienNghiContains":["wifi","điều hòa"]}},
-  {"id":"natural-03","category":"Tự nhiên/không dấu","query":"phong tam 1tr5 co dieu hoa","supported":false,"note":"Cú pháp 1tr5 chưa được price parser hỗ trợ; ghi nhận limitation, không đổi model chỉ để pass."},
-  {"id":"natural-04","category":"Tự nhiên/không dấu","query":"phong cho 2 nguoi","supported":false,"note":"Bộ tách số người hiện yêu cầu từ 'người' có dấu; ghi nhận limitation."}
+  {"id":"natural-03","category":"Tự nhiên/không dấu","query":"phong tam 1tr5 co dieu hoa","supported":true,"expected":{"maxPrice":1500000,"tienNghiContains":["điều hòa"]}},
+  {"id":"natural-04","category":"Tự nhiên/không dấu","query":"phong cho 2 nguoi","supported":true,"expected":{"soNguoi":2}}
 ]

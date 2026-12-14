@@ -86,6 +86,15 @@ class RecommendationServiceTests(unittest.TestCase):
             )
         )
 
+    def test_cold_start_limits_area_concentration(self) -> None:
+        response = self.service.recommend_for_user("new-user", top_n=4)
+        area_by_room = {room.room_id: room.area for room in self.service.rooms}
+        counts = {}
+        for item in response["recommendations"]:
+            area = area_by_room[item["phongtroId"]]
+            counts[area] = counts.get(area, 0) + 1
+        self.assertLessEqual(max(counts.values()), 2)
+
     def test_reasons_come_from_profile_and_room_features(self) -> None:
         response = self.service.recommend_for_user(
             "known-user", top_n=5, exclude_seen=False
@@ -145,6 +154,75 @@ class RecommendationServiceTests(unittest.TestCase):
         for top_n in (0, -1, 51):
             with self.subTest(top_n=top_n), self.assertRaises(ValueError):
                 self.service.recommend_for_user("known-user", top_n=top_n)
+
+    def test_sync_user_replaces_profile_without_rebuilding_room_vectors(self) -> None:
+        original_vectors = self.service.recommender.room_vectors
+        self.service.sync_user(
+            "sync-user",
+            [
+                {
+                    "roomId": 4,
+                    "views": 12,
+                    "favorite": True,
+                    "booking": False,
+                    "rating": 5,
+                }
+            ],
+        )
+        summary = self.service.get_user_profile_summary("sync-user")
+        self.assertFalse(summary["coldStart"])
+        self.assertEqual(1, summary["interactionCount"])
+        self.assertEqual("B", summary["topAreas"][0])
+        self.assertIn("Bep", summary["topAmenities"])
+        self.assertIs(original_vectors, self.service.recommender.room_vectors)
+
+        self.service.sync_user("sync-user", [])
+        cleared = self.service.get_user_profile_summary("sync-user")
+        self.assertTrue(cleared["coldStart"])
+        self.assertEqual(0, cleared["interactionCount"])
+
+    def test_sync_user_refreshes_cold_start_popularity(self) -> None:
+        service = RecommendationService(
+            self.rooms_path, self.interactions_path, self.config_path
+        )
+        before = service.recommend_for_user("brand-new", top_n=1)
+        self.assertNotEqual(4, before["recommendations"][0]["phongtroId"])
+        service.sync_user(
+            "strong-signal-user",
+            [{"roomId": 4, "views": 1000, "favorite": True,
+              "booking": True, "rating": 5}],
+        )
+        after = service.recommend_for_user("brand-new", top_n=1)
+        self.assertEqual(4, after["recommendations"][0]["phongtroId"])
+
+    def test_sync_catalog_rebuilds_only_when_room_signature_changes(self) -> None:
+        rooms = [
+            {
+                "roomId": 1, "area": "A", "price": 1000000,
+                "size": 20, "capacity": 2, "amenities": ["Wifi"], "isVisible": True,
+            },
+            {
+                "roomId": 2, "area": "A", "price": 1200000,
+                "size": 22, "capacity": 2, "amenities": ["Wifi", "Bep"], "isVisible": True,
+            },
+            {
+                "roomId": 3, "area": "B", "price": 2000000,
+                "size": 30, "capacity": 3, "amenities": ["Bep"], "isVisible": False,
+            },
+            {
+                "roomId": 4, "area": "B", "price": 1800000,
+                "size": 28, "capacity": 3, "amenities": ["Bep"], "isVisible": True,
+            },
+            {
+                "roomId": 5, "area": "C", "price": 800000,
+                "size": 16, "capacity": 1, "amenities": [], "isVisible": True,
+            },
+        ]
+        self.assertFalse(self.service.sync_catalog(rooms))
+        self.assertFalse(self.service.sync_catalog(list(reversed(rooms))))
+
+        rooms[3] = {**rooms[3], "price": 1900000}
+        self.assertTrue(self.service.sync_catalog(rooms))
 
 
 if __name__ == "__main__":

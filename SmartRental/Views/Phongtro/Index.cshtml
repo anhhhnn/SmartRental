@@ -186,43 +186,85 @@
 }
 else if (aiResult is not null)
 {
-    <aside class="ai-search-summary" aria-live="polite">
-        <div class="ai-search-summary__title"><i class="bi bi-stars"></i> AI hiểu yêu cầu:</div>
-        <ul>
-            @if (aiResult.MinPrice.HasValue && aiResult.MaxPrice.HasValue)
-            {
-                <li><strong>Khoảng giá:</strong> @aiResult.MinPrice.Value.ToString("N0")đ – @aiResult.MaxPrice.Value.ToString("N0")đ</li>
-            }
-            else if (aiResult.MinPrice.HasValue)
-            {
-                <li><strong>Giá tối thiểu:</strong> @aiResult.MinPrice.Value.ToString("N0")đ</li>
-            }
-            else if (aiResult.MaxPrice.HasValue)
-            {
-                <li><strong>Giá tối đa:</strong> @aiResult.MaxPrice.Value.ToString("N0")đ</li>
-            }
-            @if (aiResult.SoNguoi.HasValue)
-            {
-                <li><strong>Số người:</strong> @aiResult.SoNguoi</li>
-            }
-            @if (!string.IsNullOrWhiteSpace(aiResult.KhuVuc))
-            {
-                <li><strong>Khu vực:</strong> @aiResult.KhuVuc</li>
-            }
-            @if (!string.IsNullOrWhiteSpace(aiResult.NearPlace))
-            {
-                <li><strong>Gần:</strong> @aiResult.NearPlace</li>
-            }
-            @if (aiResult.MaxDistanceKm.HasValue)
-            {
-                <li><strong>Bán kính:</strong> @aiResult.MaxDistanceKm.Value.ToString("0.##") km</li>
-            }
-            @if (aiResult.TienNghi.Count > 0)
-            {
-                <li><strong>Tiện nghi:</strong> @string.Join(", ", aiResult.TienNghi)</li>
-            }
-        </ul>
-    </aside>
+    var hasPriceCriterion = aiResult.MinPrice.HasValue || aiResult.MaxPrice.HasValue;
+    var hasPeopleCriterion = aiResult.SoNguoi is > 0;
+    var hasAreaCriterion = !string.IsNullOrWhiteSpace(aiResult.KhuVuc);
+    var hasNearbyCriterion = !string.IsNullOrWhiteSpace(aiResult.NearPlace);
+    var amenities = aiResult.TienNghi
+        .Where(name => !string.IsNullOrWhiteSpace(name))
+        .Select(name => name.Trim())
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToList();
+    var excludedAmenities = aiResult.ExcludedAmenities
+        .Where(name => !string.IsNullOrWhiteSpace(name))
+        .Select(name => name.Trim())
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToList();
+    var hasRecognizedCriteria = hasPriceCriterion || hasPeopleCriterion || hasAreaCriterion || hasNearbyCriterion || amenities.Count > 0 || excludedAmenities.Count > 0;
+
+    string FormatPrice(decimal price) => $"{price:N0}đ";
+    string JoinNaturally(IReadOnlyList<string> values) => values.Count switch
+    {
+        0 => string.Empty,
+        1 => values[0],
+        2 => $"{values[0]} và {values[1]}",
+        _ => $"{string.Join(", ", values.Take(values.Count - 1))} và {values[^1]}"
+    };
+
+    @if (hasRecognizedCriteria)
+    {
+        <aside class="ai-search-summary" aria-live="polite">
+            <i class="bi bi-stars ai-search-summary__icon" aria-hidden="true"></i>
+            <p class="mb-0">
+                @if (Model.SearchResults.TotalItems == 0)
+                {
+                    <text>Tiếc quá, hiện chưa tìm thấy phòng phù hợp với các tiêu chí này. Bạn thử điều chỉnh mức giá hoặc khu vực nhé.</text>
+                }
+                else
+                {
+                    <text>Mình tìm thấy <strong>@Model.SearchResults.TotalItems</strong> phòng trọ phù hợp với bạn: </text>
+                    var criteria = new List<string>();
+                    if (hasPriceCriterion)
+                    {
+                        criteria.Add(aiResult.MinPrice.HasValue && aiResult.MaxPrice.HasValue
+                            ? $"từ {FormatPrice(aiResult.MinPrice.Value)} đến {FormatPrice(aiResult.MaxPrice.Value)}/tháng"
+                            : aiResult.MinPrice.HasValue
+                                ? $"từ {FormatPrice(aiResult.MinPrice.Value)}/tháng"
+                                : $"dưới {FormatPrice(aiResult.MaxPrice!.Value)}/tháng");
+                    }
+                    if (hasPeopleCriterion) { criteria.Add($"ở được {aiResult.SoNguoi} người"); }
+                    if (hasAreaCriterion) { criteria.Add($"tại khu vực {aiResult.KhuVuc}"); }
+                    if (hasNearbyCriterion)
+                    {
+                        criteria.Add(aiResult.MaxDistanceKm.HasValue
+                            ? $"gần {aiResult.NearPlace} trong bán kính {aiResult.MaxDistanceKm.Value:0.##} km"
+                            : $"gần {aiResult.NearPlace}");
+                    }
+                    if (amenities.Count > 0)
+                    {
+                        criteria.Add(aiResult.AmenityMatchMode == "any"
+                            ? $"có ít nhất một trong các tiện nghi {JoinNaturally(amenities)}"
+                            : $"có {JoinNaturally(amenities)}");
+                    }
+                    if (excludedAmenities.Count > 0) { criteria.Add($"không có {JoinNaturally(excludedAmenities)}"); }
+
+                    @for (var index = 0; index < criteria.Count; index++)
+                    {
+                        @if (index > 0) { <text>, </text> }
+                        @if (hasPriceCriterion && index == 0)
+                        {
+                            <strong>@criteria[index]</strong>
+                        }
+                        else
+                        {
+                            @criteria[index]
+                        }
+                    }
+                    <text>.</text>
+                }
+            </p>
+        </aside>
+    }
 }
 
 @if (ViewBag.LandmarkNotFound == true)
@@ -242,21 +284,95 @@ else if (ViewBag.AiNoExactMatch == true)
 
 @if (Model.ShowRecommendations && Model.RecommendedRooms.Any())
 {
-    <section class="recommendation-section" aria-labelledby="recommendation-heading">
+    var profile = Model.RecommendationProfile;
+    var hasEnoughHistory = profile is not null && profile.InteractionCount > 0;
+    var hasAreaPreference = hasEnoughHistory && profile!.TopAreas.Count > 0;
+    var hasAmenityPreference = hasEnoughHistory && profile!.TopAmenities.Count > 0;
+    var hasPricePreference = hasEnoughHistory && profile!.AveragePrice is > 0;
+    string JoinNatural(IReadOnlyList<string> values) => values.Count switch
+    {
+        0 => string.Empty,
+        1 => values[0],
+        2 => $"{values[0]} và {values[1]}",
+        _ => $"{string.Join(", ", values.Take(values.Count - 1))} và {values[^1]}"
+    };
+    string FormatMillions(double price)
+    {
+        var millions = price / 1_000_000d;
+        return millions.ToString("0.##", System.Globalization.CultureInfo.GetCultureInfo("vi-VN"));
+    }
+    var hasPersonalizedPreference = hasAreaPreference || hasPricePreference || hasAmenityPreference;
+    var averagePrice = hasPricePreference ? profile!.AveragePrice!.Value : 0d;
+    var lowPrice = hasPricePreference
+        ? Math.Max(100_000d, Math.Round(averagePrice * 0.75d / 100_000d) * 100_000d)
+        : 0d;
+    var highPrice = hasPricePreference
+        ? Math.Round(averagePrice * 1.25d / 100_000d) * 100_000d
+        : 0d;
+    var personalizedParts = new List<string>();
+    if (hasAreaPreference) { personalizedParts.Add("area"); }
+    if (hasPricePreference) { personalizedParts.Add("price"); }
+    if (hasAmenityPreference) { personalizedParts.Add("amenity"); }
+
+    <section id="recommendations" class="recommendation-section" aria-labelledby="recommendation-heading">
         <div class="recommendation-section__heading">
             <div>
                 <span class="recommendation-section__badge">
                     <i class="bi bi-stars" aria-hidden="true"></i>
-                    Đề xuất
+                    Dành riêng cho bạn
                 </span>
                 <h2 id="recommendation-heading">
-                    @(Model.RecommendationColdStart ? "Phòng nổi bật dành cho bạn" : "Gợi ý cho bạn")
+                    Gợi ý phòng cho bạn
                 </h2>
-                <p>
-                    @(Model.RecommendationColdStart
-                        ? "Bạn chưa có đủ lịch sử tương tác, nên hệ thống đang giới thiệu một số phòng phổ biến."
-                        : "Những phòng được đề xuất dựa trên sở thích và lịch sử tương tác của bạn.")
-                </p>
+                @if (hasPersonalizedPreference)
+                {
+                    <p>
+                        <text>Mình thấy bạn đang quan tâm đến </text>
+                        @for (var index = 0; index < personalizedParts.Count; index++)
+                        {
+                            @if (index > 0)
+                            {
+                                <text>@(index == personalizedParts.Count - 1 ? " và " : ", ")</text>
+                            }
+                            @switch (personalizedParts[index])
+                            {
+                                case "area":
+                                    <strong>các phòng trọ tại khu vực @JoinNatural(profile!.TopAreas.Take(2).ToList())</strong>
+                                    break;
+                                case "price":
+                                    <strong>mức giá khoảng @FormatMillions(lowPrice)–@FormatMillions(highPrice) triệu đồng/tháng</strong>
+                                    break;
+                                case "amenity":
+                                    <strong>tiện nghi @JoinNatural(profile!.TopAmenities.Take(3).ToList())</strong>
+                                    break;
+                            }
+                        }
+                        <text>. Mình đã chọn ra một số phòng có thể phù hợp với bạn!</text>
+                    </p>
+                }
+                @if (hasPersonalizedPreference)
+                {
+                    <div class="recommendation-preference-badges" aria-label="Sở thích nổi bật">
+                        @if (hasAreaPreference)
+                        {
+                            @foreach (var area in profile!.TopAreas.Take(2))
+                            {
+                                <span class="recommendation-preference-badge"><i class="bi bi-geo-alt"></i>@area</span>
+                            }
+                        }
+                        @if (hasPricePreference)
+                        {
+                            <span class="recommendation-preference-badge"><i class="bi bi-cash-stack"></i>@FormatMillions(lowPrice)–@FormatMillions(highPrice) triệu/tháng</span>
+                        }
+                        @if (hasAmenityPreference)
+                        {
+                            @foreach (var amenity in profile!.TopAmenities.Take(3))
+                            {
+                                <span class="recommendation-preference-badge"><i class="bi bi-check2-circle"></i>@amenity</span>
+                            }
+                        }
+                    </div>
+                }
             </div>
         </div>
         <div class="room-grid recommendation-grid">

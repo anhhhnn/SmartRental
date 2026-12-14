@@ -2,6 +2,7 @@ import csv
 import itertools
 import json
 import random
+import sys
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -24,6 +25,11 @@ from sklearn.preprocessing import MultiLabelBinarizer
 
 
 ROOT = Path(__file__).resolve().parents[2]
+AI_DIR = ROOT / "AI"
+if str(AI_DIR) not in sys.path:
+    sys.path.insert(0, str(AI_DIR))
+
+from search_nlp import normalize_for_tfidf  # noqa: E402
 DATA_DIR = ROOT / "AI" / "DATA"
 MODEL_DIR = ROOT / "AI" / "models"
 OUTPUT_DIR = ROOT / "AI" / "evaluation"
@@ -34,7 +40,7 @@ METADATA_PATH = MODEL_DIR / "model_metadata.json"
 
 RANDOM_SEED = 20261027
 AREA_CONFIDENCE_THRESHOLD = 0.55
-THRESHOLD_CANDIDATES = (0.25, 0.30, 0.35, 0.40, 0.45, 0.50)
+THRESHOLD_CANDIDATES = (0.25, 0.35, 0.45, 0.50, 0.60, 0.70)
 
 # Canonical names were read from dbo.TienNghis in the configured SmartRentalDB.
 AMENITIES = (
@@ -74,6 +80,13 @@ AMENITY_QUERY_FORMS = (
     "Tìm phòng trọ gồm {items}",
     "Phòng cần có {items}",
     "Mong muốn phòng được trang bị {items}",
+    "Phòng khu Đồng Quang có {items}",
+    "Tìm trọ dưới 2 triệu với {items}",
+    "Cho 2 người, cần {items}",
+    "Ở Tân Thịnh mình muốn {items}",
+    "Trong bán kính 2 km quanh trường, cần phòng dưới 2 triệu có {items}",
+    "Ngân sách 1tr8 cho hai người, ưu tiên {items} tại Đồng Quang",
+    "Ở gần khu học, tìm chỗ gồm {items} và giá hợp lý",
 )
 
 NEUTRAL_QUERIES = (
@@ -101,6 +114,56 @@ NEUTRAL_QUERIES = (
     "Có phòng nào mới đăng gần đây",
     "Tìm nơi ở có vị trí thuận tiện",
     "Cần thuê phòng tại Thái Nguyên",
+    "Phòng khu Đồng Quang",
+    "phong khu Dong Quang",
+    "Tìm trọ gần Ngoại ngữ 2km",
+    "tim tro gan ngoai ngu 2km",
+    "Phòng cho 2 người",
+    "phong cho 2 nguoi",
+    "Phòng tầm 1tr5",
+    "Không quá 1tr8",
+    "Từ 1tr đến 2tr",
+    "Tìm phòng ở Quang Trung",
+    "Cần trọ phường Túc Duyên",
+    "Gần ICTU trong 500m",
+    "Cách trường Sư phạm không quá 2 km",
+    "Phòng cho ba người",
+    "Nhà trọ gần nơi làm việc",
+    "Cần phòng không quá xa trung tâm",
+    "Tìm phòng sáng sủa thoáng mát",
+    "Phòng có diện tích khoảng 25m2",
+    "Cần thuê lâu dài",
+    "Tìm phòng tháng sau chuyển vào",
+    "Ưu tiên chủ nhà thân thiện",
+    "Phòng an ninh và yên tĩnh",
+    "Tìm phòng tầng một",
+    "Chỗ ở cho sinh viên năm nhất",
+    "Cần phòng gần chợ",
+    "Tìm trọ gần bệnh viện",
+    "Phòng ở Quyết Thắng",
+    "phong o Quyet Thang",
+    "Tìm phòng giá rẻ cho một người",
+    "Cần xem phòng cuối tuần",
+    "Phòng còn trống tháng này",
+    "Tìm chỗ thuê không chung chủ",
+    "Muốn thuê phòng nguyên tháng",
+    "Cần phòng có cửa sổ lớn",
+    "Phòng nhiều ánh sáng tự nhiên",
+    "Tìm phòng đường rộng dễ đi",
+    "Cần nơi ở gần tuyến xe buýt",
+    "Tìm phòng tầng thấp",
+    "Phòng có gác xép rộng",
+    "Cần trọ cho người đi làm",
+    "Tìm phòng thanh toán theo tháng",
+    "Phòng gần công ty",
+    "Cần nhà trọ sạch sẽ",
+    "Tìm phòng không ngập nước",
+    "Phòng có giờ giấc tự do",
+    "Cần thuê tại Sơn Cẩm",
+    "Tìm phòng khu Chùa Hang",
+    "Nhà trọ ở Đồng Bẩm",
+    "Phòng tại Phan Đình Phùng",
+    "Cần phòng gần Đại học Khoa học 1km",
 )
 
 
@@ -185,7 +248,16 @@ def build_amenity_dataset() -> list[dict[str, object]]:
             }
         )
 
-    return rows
+    # Accentless variants are valuable, but exact normalized duplicates would
+    # leak identical TF-IDF samples across splits and inflate evaluation.
+    unique_rows: list[dict[str, object]] = []
+    seen_queries: set[str] = set()
+    for row in rows:
+        key = normalize_for_tfidf(str(row["query"]))
+        if key not in seen_queries:
+            seen_queries.add(key)
+            unique_rows.append(row)
+    return unique_rows
 
 
 def save_dataset(rows: list[dict[str, object]]) -> None:
@@ -208,12 +280,23 @@ def save_dataset(rows: list[dict[str, object]]) -> None:
             )
 
 
+# Tạo pipeline chuyển văn bản thành đặc trưng TF-IDF rồi phân loại đa nhãn tiện nghi.
 def make_model() -> Pipeline:
     return Pipeline(
         [
-            ("tfidf", TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True)),
+            # Biểu diễn văn bản bằng TF-IDF, xét các cụm từ dài 1–2 từ.
+            (
+                "tfidf",
+                TfidfVectorizer(
+                    preprocessor=normalize_for_tfidf,
+                    ngram_range=(1, 2),
+                    sublinear_tf=True,
+                    min_df=2,
+                ),
+            ),
             (
                 "classifier",
+                # Huấn luyện một bộ Logistic Regression riêng cho mỗi nhãn tiện nghi.
                 OneVsRestClassifier(
                     LogisticRegression(
                         max_iter=2000,
@@ -225,12 +308,8 @@ def make_model() -> Pipeline:
             ),
         ]
     )
-
-
 def predictions_at_threshold(probabilities, threshold: float):
     return (probabilities >= threshold).astype(int)
-
-
 def amenity_metrics(actual, predicted, labels: list[str]) -> dict[str, object]:
     return {
         "micro_f1": float(f1_score(actual, predicted, average="micro", zero_division=0)),
@@ -347,9 +426,18 @@ def main() -> None:
             validation_probabilities,
             threshold,
         )
+        actual = targets[validation_indices]
+        false_positives = int(((validation_predictions == 1) & (actual == 0)).sum())
+        false_negatives = int(((validation_predictions == 0) & (actual == 1)).sum())
         threshold_scores.append(
             {
                 "threshold": threshold,
+                "micro_precision": float(
+                    precision_score(actual, validation_predictions, average="micro", zero_division=0)
+                ),
+                "micro_recall": float(
+                    recall_score(actual, validation_predictions, average="micro", zero_division=0)
+                ),
                 "micro_f1": float(
                     f1_score(
                         targets[validation_indices],
@@ -366,11 +454,20 @@ def main() -> None:
                         zero_division=0,
                     )
                 ),
+                "false_positive_count": false_positives,
+                "false_negative_count": false_negatives,
             }
         )
     selected_threshold = max(
         threshold_scores,
-        key=lambda score: (score["macro_f1"], score["micro_f1"]),
+        # Prefer fewer false positives when F1 is tied; excess filters are more
+        # damaging than a missing suggestion in a rental search.
+        key=lambda score: (
+            score["macro_f1"],
+            score["micro_f1"],
+            -score["false_positive_count"],
+            score["threshold"],
+        ),
     )["threshold"]
 
     test_probabilities = evaluation_model.predict_proba(
@@ -392,6 +489,12 @@ def main() -> None:
             "test_samples": len(test_indices),
             "threshold": selected_threshold,
             "threshold_candidates": threshold_scores,
+            "false_positive_count": int(
+                ((test_predictions == 1) & (targets[test_indices] == 0)).sum()
+            ),
+            "false_negative_count": int(
+                ((test_predictions == 0) & (targets[test_indices] == 1)).sum()
+            ),
             "evaluation_protocol": (
                 "Held-out amenity-combination groups; deterministic synthetic Vietnamese "
                 "query corpus. These metrics measure this generated corpus, not real-user "
@@ -400,6 +503,7 @@ def main() -> None:
         }
     )
 
+    # Khởi tạo pipeline mô hình dùng để huấn luyện trên toàn bộ dữ liệu.
     production_model = make_model()
     production_model.fit(texts, targets)
     joblib.dump(production_model, MODEL_DIR / "amenity_model.pkl")
@@ -420,6 +524,19 @@ def main() -> None:
             "amenity_count_distribution": dict(
                 sorted(Counter(int(row["amenity_count"]) for row in rows).items())
             ),
+            "duplicate_query_count": len(rows)
+            - len({normalize_for_tfidf(str(row["query"])) for row in rows}),
+            "cross_split_overlap_count": sum(
+                len(
+                    {normalize_for_tfidf(str(rows[index]["query"])) for index in split_indices[left]}
+                    & {normalize_for_tfidf(str(rows[index]["query"])) for index in split_indices[right]}
+                )
+                for left, right in (("train", "validation"), ("train", "test"), ("validation", "test"))
+            ),
+            "label_support": {
+                label: int(targets[:, index].sum())
+                for index, label in enumerate(label_binarizer.classes_)
+            },
             "protocol": (
                 "Exhaustive zero-, one-, two-, and three-amenity combinations with varied "
                 "Vietnamese query forms; splits are disjoint by combination group."

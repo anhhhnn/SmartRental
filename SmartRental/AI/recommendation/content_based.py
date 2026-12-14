@@ -225,11 +225,13 @@ class ContentBasedRecommender:
             raise ValueError("Numeric room features contain NaN or infinity.")
 
         feature_weights = self.config["feature_weights"]
+        # Mã hóa khu vực và tiện nghi, áp dụng trọng số cho từng nhóm đặc trưng.
         area_matrix = self.area_encoder.fit_transform(areas) * float(feature_weights["khuVuc"])
         amenity_matrix = (
             self.amenity_encoder.fit_transform(amenities).astype(np.float64)
             * float(feature_weights["tienNghi"])
         )
+        # Chuẩn hóa các thuộc tính số rồi áp dụng trọng số tương ứng.
         numeric_scaled = self.numeric_scaler.fit_transform(numeric)
         numeric_scaled *= np.asarray([
             float(feature_weights["gia"]),
@@ -237,6 +239,7 @@ class ContentBasedRecommender:
             float(feature_weights["soNguoi"]),
         ])
         numeric_matrix = sparse.csr_matrix(numeric_scaled)
+        # Ghép các nhóm đặc trưng thành vector biểu diễn cho từng phòng.
         self.room_vectors = sparse.hstack(
             [area_matrix, amenity_matrix, numeric_matrix], format="csr", dtype=np.float64
         )
@@ -266,6 +269,20 @@ class ContentBasedRecommender:
         if self.config.get("name") == "baseline" and not has_raw_signal:
             return float(item.score)
         return interaction_weight(item, self.config)
+
+    def replace_user_interactions(
+        self,
+        user_id: str,
+        interactions: Sequence[Interaction],
+    ) -> None:
+        """Replace one user's interactions without rebuilding room vectors."""
+        remaining = [item for item in self.interactions if item.user_id != user_id]
+        self.interactions = [*remaining, *interactions]
+        self.by_user = defaultdict(list)
+        self.popularity = defaultdict(float)
+        for item in self.interactions:
+            self.by_user[item.user_id].append(item)
+            self.popularity[item.room_id] += max(0.0, self.weight_for_interaction(item))
 
     @property
     def vector_dimension(self) -> int:

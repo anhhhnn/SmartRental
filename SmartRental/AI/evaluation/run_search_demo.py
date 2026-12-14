@@ -23,16 +23,30 @@ from main import parse_search  # noqa: E402
 
 QUERY_PATH = Path(__file__).with_name("search_demo_queries.json")
 
+OUTPUT_DEFAULTS = {
+    "minPrice": None,
+    "maxPrice": None,
+    "soNguoi": None,
+    "khuVuc": None,
+    "tienNghi": [],
+    "excludedAmenities": [],
+    "amenityMatchMode": "all",
+    "nearPlace": None,
+    "maxDistanceKm": None,
+}
+
 
 def mismatches(actual: dict[str, Any], expected: dict[str, Any]) -> list[str]:
+    expected = {**OUTPUT_DEFAULTS, **expected}
+    if "tienNghiContains" in expected:
+        expected["tienNghi"] = expected.pop("tienNghiContains")
     errors: list[str] = []
     for key, expected_value in expected.items():
-        if key == "tienNghiContains":
-            missing = [value for value in expected_value if value not in actual["tienNghi"]]
-            if missing:
-                errors.append(f"tienNghi missing {missing}; actual={actual['tienNghi']}")
-        elif actual.get(key) != expected_value:
+        if actual.get(key) != expected_value:
             errors.append(f"{key}: expected={expected_value!r}, actual={actual.get(key)!r}")
+    unexpected_keys = sorted(set(actual) - set(expected))
+    if unexpected_keys:
+        errors.append(f"unexpected output keys: {unexpected_keys}")
     return errors
 
 

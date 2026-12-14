@@ -37,6 +37,7 @@ builder.Services.AddHttpClient<RecommendationService>((sp, client) =>
         configuration["AiService:BaseUrl"] ?? "http://127.0.0.1:8000");
     client.Timeout = TimeSpan.FromSeconds(5);
 });
+builder.Services.AddSingleton<RecommendationChangeTracker>();
 
 var app = builder.Build();
 

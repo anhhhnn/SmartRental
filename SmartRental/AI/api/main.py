@@ -4,7 +4,6 @@ import logging
 import re
 import sys
 import time
-import unicodedata
 from contextlib import asynccontextmanager
 
 import joblib
@@ -19,6 +18,7 @@ if AI_DIR not in sys.path:
     sys.path.insert(0, AI_DIR)
 
 from recommendation.recommendation_service import RecommendationService
+from search_nlp import AREA_NAMES, extract_amenity_intent, normalize_text
 
 
 logger = logging.getLogger("uvicorn.error")
@@ -64,6 +64,7 @@ LANDMARK_ALIASES = {
         "đại học cntt",
         "cntt thái nguyên",
         "ictu",
+        "cntt&tt",
     ),
     "Đại học Nông Lâm": (
         "đại học nông lâm",
@@ -111,64 +112,123 @@ class RecommendationItem(BaseModel):
     reasons: list[str]
 
 
+class RecommendationProfile(BaseModel):
+    userKnown: bool
+    coldStart: bool
+    interactionCount: int
+    topAreas: list[str] = []
+    topAmenities: list[str] = []
+    averagePrice: float | None = None
+    averageSize: float | None = None
+    averageCapacity: float | None = None
+
+
+class RecommendationRoomSync(BaseModel):
+    roomId: int
+    area: str
+    price: float
+    size: float
+    capacity: int
+    amenities: list[str] = []
+    isVisible: bool
+
+
+class RecommendationCatalogSync(BaseModel):
+    rooms: list[RecommendationRoomSync]
+
+
+class RecommendationInteractionSync(BaseModel):
+    roomId: int
+    views: float = 0
+    favorite: bool = False
+    booking: bool = False
+    rating: int = 0
+
+
+class RecommendationUserSync(BaseModel):
+    userId: str
+    interactions: list[RecommendationInteractionSync] = []
+
+
 class RecommendationResponse(BaseModel):
     userId: str
     userKnown: bool
     coldStart: bool
     model: str
     recommendations: list[RecommendationItem]
-
-
-def normalize_text(value: str) -> str:
-    decomposed = unicodedata.normalize("NFD", value.strip().lower().replace("đ", "d"))
-    without_accents = "".join(
-        character for character in decomposed
-        if unicodedata.category(character) != "Mn"
-    )
-    return " ".join(without_accents.split())
+    profile: RecommendationProfile
 
 
 def extract_price_bounds(text: str) -> tuple[int | None, int | None]:
+    """Extract common Vietnamese price spellings without confusing km/m/person."""
     normalized = normalize_text(text)
-    amount = r"(\d+(?:[.,]\d+)?)"
-    unit = r"(?:trieu|tr)"
+    money_pattern = re.compile(
+        r"(?<!\w)(?:(?P<tr_major>\d+)\s*tr\s*(?P<tr_tail>\d{1,3})(?!\w)"
+        r"|(?P<number>\d+(?:[.,]\d+)?)\s*(?P<unit>trieu|tr|cu|k|nghin|ngan)"
+        r"(?:\s*(?P<half>ruoi))?)(?!\w)"
+    )
 
-    range_match = re.search(
-        rf"\b(?:khoang\s+)?tu\s+{amount}\s*{unit}?\s*(?:den|-)\s*{amount}\s*{unit}\b",
+    def value_of(match: re.Match[str]) -> int:
+        if match.group("tr_major") is not None:
+            tail = match.group("tr_tail")
+            return int(match.group("tr_major")) * 1_000_000 + int(tail) * 10 ** (6 - len(tail))
+        number = float(match.group("number").replace(",", "."))
+        unit = match.group("unit")
+        multiplier = 1_000 if unit in {"k", "nghin", "ngan"} else 1_000_000
+        if match.group("half"):
+            number += 0.5
+        return int(number * multiplier)
+
+    matches = list(money_pattern.finditer(normalized))
+
+    # "từ 1 đến 2 triệu": infer the first amount's unit from the second.
+    implied_range = re.search(
+        r"\btu\s+(\d+(?:[.,]\d+)?)\s+den\s+(\d+(?:[.,]\d+)?)\s*(trieu|tr|cu|k)\b",
         normalized,
     )
-    if range_match:
-        minimum = int(float(range_match.group(1).replace(",", ".")) * 1_000_000)
-        maximum = int(float(range_match.group(2).replace(",", ".")) * 1_000_000)
-        return minimum, maximum
+    if implied_range:
+        multiplier = 1_000 if implied_range.group(3) == "k" else 1_000_000
+        return (
+            int(float(implied_range.group(1).replace(",", ".")) * multiplier),
+            int(float(implied_range.group(2).replace(",", ".")) * multiplier),
+        )
+
+    if len(matches) >= 2:
+        between = normalized[matches[0].end():matches[1].start()]
+        before = normalized[max(0, matches[0].start() - 12):matches[0].start()]
+        if re.search(r"\btu\s*$", before) and re.search(r"\bden\b|\-", between):
+            return value_of(matches[0]), value_of(matches[1])
 
     minimum = None
-    minimum_match = re.search(
-        rf"\b(?:tu|tren|it nhat|toi thieu)\s*{amount}\s*{unit}\b",
-        normalized,
-    )
-    if minimum_match:
-        minimum = int(float(minimum_match.group(1).replace(",", ".")) * 1_000_000)
-
     maximum = None
-    maximum_match = re.search(
-        rf"\b(?:duoi|khong qua|toi da|cao nhat|khoang)\s*{amount}\s*{unit}\b",
-        normalized,
-    )
-    if maximum_match:
-        maximum = int(float(maximum_match.group(1).replace(",", ".")) * 1_000_000)
-    elif minimum is None:
-        # A standalone amount such as "2 triệu" keeps the existing max-price meaning.
-        standalone_match = re.search(rf"\b{amount}\s*{unit}\b", normalized)
-        if standalone_match:
-            maximum = int(float(standalone_match.group(1).replace(",", ".")) * 1_000_000)
-
+    for match in matches:
+        prefix = normalized[max(0, match.start() - 18):match.start()]
+        value = value_of(match)
+        if re.search(r"(?:\btu|\btren|it nhat|toi thieu)\s*$", prefix):
+            minimum = value
+        elif re.search(r"(?:\bduoi|khong qua|toi da|cao nhat|\btam|\bkhoang)\s*$", prefix):
+            maximum = value
+        elif minimum is None and maximum is None:
+            maximum = value
     return minimum, maximum
 
 
 def extract_people(text: str):
-    match = re.search(r"(\d+)\s*người", text.lower())
-    return int(match.group(1)) if match else None
+    """Lấy số người được nhắc đến; trả về None nếu truy vấn không có số người."""
+    normalized = normalize_text(text)
+    digit_match = re.search(r"(?<!\w)(\d+)\s*nguoi(?!\w)", normalized)
+    if digit_match:
+        return int(digit_match.group(1))
+    word_match = re.search(
+        r"\b(mot|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi)\s+nguoi\b",
+        normalized,
+    )
+    if not word_match:
+        return None
+    return {
+        "mot": 1, "hai": 2, "ba": 3, "bon": 4, "tu": 4,
+        "nam": 5, "sau": 6, "bay": 7, "tam": 8, "chin": 9, "muoi": 10,
+    }[word_match.group(1)]
 
 
 def extract_landmark(text: str):
@@ -189,24 +249,37 @@ def extract_distance_km(text: str, near_place):
         return None
 
     normalized = normalize_text(text)
-    match = re.search(r"(\d+(?:[.,]\d+)?)\s*km\b", normalized)
+    match = re.search(r"(?<!\w)(\d+(?:[.,]\d+)?)\s*(km|m|met)(?!\w)", normalized)
     if not match:
         return None
 
     value = float(match.group(1).replace(",", "."))
+    if match.group(2) in {"m", "met"}:
+        value /= 1000
     return value if value >= 0 else None
 
 
 def predict_area(text: str, has_landmark: bool):
-    # A landmark name must never be translated into a ward by the area model.
-    if has_landmark:
+    normalized = normalize_text(text)
+    explicit = [
+        area for area in AREA_NAMES
+        if re.search(rf"(?<!\w){re.escape(normalize_text(area))}(?!\w)", normalized)
+    ]
+    if explicit:
+        return max(explicit, key=len)
+
+    # A landmark must not imply an administrative area.  The ML fallback is
+    # limited to queries containing an explicit area preposition.
+    if has_landmark or not re.search(r"\b(?:khu|phuong|o|tai)\b", normalized):
         return None
 
+    # Lấy xác suất dự đoán cho từng khu vực và chọn khu vực có xác suất cao nhất.
     probabilities = area_model.predict_proba([text])[0]
     best_index = int(probabilities.argmax())
     area = area_model.classes_[best_index]
     confidence = float(probabilities[best_index])
 
+    # Không trả kết quả nếu mô hình không xác định được khu vực hoặc độ tin cậy thấp.
     if area == "KHONG_XAC_DINH" or confidence < AREA_CONFIDENCE_THRESHOLD:
         return None
 
@@ -214,21 +287,37 @@ def predict_area(text: str, has_landmark: bool):
 
 
 def predict_amenities(text: str):
+    explicit_required, _, _ = extract_amenity_intent(text)
+    if not explicit_required:
+        return []
+    # ML scores explicit candidates; the lexical evidence gate prevents the
+    # classifier from inventing unrelated amenities on out-of-domain text.
     probabilities = amenity_model.predict_proba([text])
     prediction = (probabilities >= AMENITY_CONFIDENCE_THRESHOLD).astype(int)
-    return list(amenity_mlb.inverse_transform(prediction)[0])
+    predicted = set(amenity_mlb.inverse_transform(prediction)[0])
+    # Both lexical evidence and the validation-selected ML threshold are
+    # required. This retains synonym support while blocking unsupported labels.
+    return [name for name in explicit_required if name in predicted]
 
 
 def parse_search(text: str):
+    # Trích xuất địa danh và khoảng giá từ nội dung tìm kiếm.
     near_place = extract_landmark(text)
     min_price, max_price = extract_price_bounds(text)
 
+    # Tổng hợp kết quả từ các hàm bổ trợ thành dữ liệu có cấu trúc.
+    amenities, excluded_amenities, amenity_match_mode = extract_amenity_intent(text)
     return {
+        # Giá thuê tối thiểu và tối đa, tính theo VND.
         "minPrice": min_price,
         "maxPrice": max_price,
+        # Số người, khu vực và tiện nghi được nhận diện từ truy vấn.
         "soNguoi": extract_people(text),
         "khuVuc": predict_area(text, near_place is not None),
-        "tienNghi": predict_amenities(text),
+        "tienNghi": [name for name in predict_amenities(text) if name in amenities],
+        "excludedAmenities": excluded_amenities,
+        "amenityMatchMode": amenity_match_mode,
+        # Địa danh gần đó và khoảng cách tối đa nếu có.
         "nearPlace": near_place,
         "maxDistanceKm": extract_distance_km(text, near_place),
     }
@@ -254,6 +343,27 @@ def health():
 @app.post("/parse-search")
 def parse_search_api(request: SearchRequest):
     return parse_search(request.text)
+
+
+@app.post("/sync/catalog")
+def sync_catalog(payload: RecommendationCatalogSync):
+    service = getattr(app.state, "recommendation_service", None)
+    if service is None:
+        raise HTTPException(status_code=503, detail="Recommendation service is unavailable")
+    changed = service.sync_catalog([room.model_dump() for room in payload.rooms])
+    return {"status": "ok", "changed": changed}
+
+
+@app.post("/sync/user")
+def sync_user(payload: RecommendationUserSync):
+    service = getattr(app.state, "recommendation_service", None)
+    if service is None:
+        raise HTTPException(status_code=503, detail="Recommendation service is unavailable")
+    service.sync_user(
+        payload.userId,
+        [interaction.model_dump() for interaction in payload.interactions],
+    )
+    return {"status": "ok", "userId": payload.userId}
 
 
 @app.get("/recommend/{user_id}", response_model=RecommendationResponse)

@@ -5,6 +5,9 @@
     bool IsRoute(string controller, string? action = null) =>
         string.Equals(currentController, controller, StringComparison.OrdinalIgnoreCase) &&
         (action is null || string.Equals(currentAction, action, StringComparison.OrdinalIgnoreCase));
+    var isRecommendationView =
+        IsRoute("Phongtro", "Index") &&
+        string.Equals(Context.Request.Query["recommendations"].ToString(), "true", StringComparison.OrdinalIgnoreCase);
 }
 <!DOCTYPE html>
 <html lang="vi">
@@ -42,7 +45,20 @@
                 <div class="collapse navbar-collapse" id="mainNavbar">
                     <ul class="navbar-nav mx-auto mb-2 mb-lg-0">
                         <li class="nav-item"><a class="nav-link @(IsRoute("Home", "Index") ? "active" : "")" asp-controller="Home" asp-action="Index" aria-current="@(IsRoute("Home", "Index") ? "page" : null)">Trang chủ</a></li>
-                        <li class="nav-item"><a class="nav-link @(IsRoute("Phongtro", "Index") || IsRoute("Phongtro", "Details") ? "active" : "")" asp-controller="Phongtro" asp-action="Index" aria-current="@(IsRoute("Phongtro", "Index") || IsRoute("Phongtro", "Details") ? "page" : null)">Tìm phòng</a></li>
+                        <li class="nav-item"><a class="nav-link @((IsRoute("Phongtro", "Index") || IsRoute("Phongtro", "Details")) && !isRecommendationView ? "active" : "")" asp-controller="Phongtro" asp-action="Index" aria-current="@((IsRoute("Phongtro", "Index") || IsRoute("Phongtro", "Details")) && !isRecommendationView ? "page" : null)">Tìm phòng</a></li>
+                        @if (User.Identity?.IsAuthenticated == true)
+                        {
+                            <li class="nav-item">
+                                <a class="nav-link @(isRecommendationView ? "active" : "")"
+                                   asp-controller="Phongtro"
+                                   asp-action="Index"
+                                   asp-route-recommendations="true"
+                                   asp-fragment="recommendations"
+                                   aria-current="@(isRecommendationView ? "page" : null)">
+                                    <i class="bi bi-stars" aria-hidden="true"></i> Gợi ý phòng
+                                </a>
+                            </li>
+                        }
                         @if (User.Identity?.IsAuthenticated == true) { <li class="nav-item"><a class="nav-link @(IsRoute("Phongtro", "YeuThichCuaToi") ? "active" : "")" asp-controller="Phongtro" asp-action="YeuThichCuaToi" aria-current="@(IsRoute("Phongtro", "YeuThichCuaToi") ? "page" : null)"><i class="bi bi-heart"></i> Yêu thích</a></li> }
                     </ul>
                     <partial name="_LoginPartial" />

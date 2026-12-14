@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2026-10-27T15:01:14.590031+00:00",
+  "generated_at_utc": "2026-12-13T16:11:45.203992+00:00",
   "scikit_learn_version": "1.6.1",
   "random_seed": 20261027,
   "area_model": {
@@ -180,153 +180,179 @@
     ]
   },
   "amenity_model": {
-    "micro_f1": 1.0,
-    "macro_f1": 1.0,
-    "micro_precision": 1.0,
+    "micro_f1": 0.9996899224806202,
+    "macro_f1": 0.9997541789577188,
+    "micro_precision": 0.9993800371977681,
     "micro_recall": 1.0,
     "classification_report": {
       "wifi": {
         "precision": 1.0,
         "recall": 1.0,
         "f1-score": 1.0,
-        "support": 48.0
+        "support": 104.0
       },
       "điều hòa": {
         "precision": 1.0,
         "recall": 1.0,
         "f1-score": 1.0,
-        "support": 78.0
+        "support": 169.0
       },
       "nóng lạnh": {
         "precision": 1.0,
         "recall": 1.0,
         "f1-score": 1.0,
-        "support": 54.0
+        "support": 117.0
       },
       "chỗ để xe": {
         "precision": 1.0,
         "recall": 1.0,
         "f1-score": 1.0,
-        "support": 66.0
+        "support": 143.0
       },
       "máy giặt": {
         "precision": 1.0,
         "recall": 1.0,
         "f1-score": 1.0,
-        "support": 66.0
+        "support": 143.0
       },
       "tủ lạnh": {
         "precision": 1.0,
         "recall": 1.0,
         "f1-score": 1.0,
-        "support": 54.0
+        "support": 117.0
       },
       "ban công": {
-        "precision": 1.0,
+        "precision": 0.9941176470588236,
         "recall": 1.0,
-        "f1-score": 1.0,
-        "support": 78.0
+        "f1-score": 0.9970501474926253,
+        "support": 169.0
       },
       "wc riêng": {
         "precision": 1.0,
         "recall": 1.0,
         "f1-score": 1.0,
-        "support": 48.0
+        "support": 104.0
       },
       "bếp": {
         "precision": 1.0,
         "recall": 1.0,
         "f1-score": 1.0,
-        "support": 60.0
+        "support": 130.0
       },
       "giường": {
         "precision": 1.0,
         "recall": 1.0,
         "f1-score": 1.0,
-        "support": 84.0
+        "support": 182.0
       },
       "tủ quần áo": {
         "precision": 1.0,
         "recall": 1.0,
         "f1-score": 1.0,
-        "support": 42.0
+        "support": 91.0
       },
       "khép kín": {
         "precision": 1.0,
         "recall": 1.0,
         "f1-score": 1.0,
-        "support": 66.0
+        "support": 143.0
       },
       "micro avg": {
-        "precision": 1.0,
+        "precision": 0.9993800371977681,
         "recall": 1.0,
-        "f1-score": 1.0,
-        "support": 744.0
+        "f1-score": 0.9996899224806202,
+        "support": 1612.0
       },
       "macro avg": {
-        "precision": 1.0,
+        "precision": 0.9995098039215686,
         "recall": 1.0,
-        "f1-score": 1.0,
-        "support": 744.0
+        "f1-score": 0.9997541789577188,
+        "support": 1612.0
       },
       "weighted avg": {
-        "precision": 1.0,
+        "precision": 0.9993833017077799,
         "recall": 1.0,
-        "f1-score": 1.0,
-        "support": 744.0
+        "f1-score": 0.9996907412693882,
+        "support": 1612.0
       },
       "samples avg": {
-        "precision": 0.9825783972125436,
-        "recall": 0.9825783972125436,
-        "f1-score": 0.9825783972125436,
-        "support": 744.0
+        "precision": 0.9823151125401929,
+        "recall": 0.9823151125401929,
+        "f1-score": 0.9823151125401929,
+        "support": 1612.0
       }
     },
-    "train_samples": 1264,
-    "validation_samples": 261,
-    "test_samples": 287,
-    "threshold": 0.25,
+    "train_samples": 2753,
+    "validation_samples": 569,
+    "test_samples": 622,
+    "threshold": 0.5,
     "threshold_candidates": [
       {
         "threshold": 0.25,
-        "micro_f1": 1.0,
-        "macro_f1": 1.0
-      },
-      {
-        "threshold": 0.3,
-        "micro_f1": 1.0,
-        "macro_f1": 1.0
+        "micro_precision": 0.9980481457384516,
+        "micro_recall": 1.0,
+        "micro_f1": 0.9990231195050472,
+        "macro_f1": 0.9989651436015438,
+        "false_positive_count": 3,
+        "false_negative_count": 0
       },
       {
         "threshold": 0.35,
-        "micro_f1": 1.0,
-        "macro_f1": 1.0
-      },
-      {
-        "threshold": 0.4,
-        "micro_f1": 0.9992932862190813,
-        "macro_f1": 0.9993638676844784
+        "micro_precision": 0.9986979166666666,
+        "micro_recall": 1.0,
+        "micro_f1": 0.9993485342019544,
+        "macro_f1": 0.9992819911150219,
+        "false_positive_count": 2,
+        "false_negative_count": 0
       },
       {
         "threshold": 0.45,
-        "micro_f1": 0.9978768577494692,
-        "macro_f1": 0.998062015503876
+        "micro_precision": 0.9986979166666666,
+        "micro_recall": 1.0,
+        "micro_f1": 0.9993485342019544,
+        "macro_f1": 0.9992819911150219,
+        "false_positive_count": 2,
+        "false_negative_count": 0
       },
       {
         "threshold": 0.5,
-        "micro_f1": 0.9957446808510638,
-        "macro_f1": 0.996031746031746
+        "micro_precision": 0.9986979166666666,
+        "micro_recall": 1.0,
+        "micro_f1": 0.9993485342019544,
+        "macro_f1": 0.9992819911150219,
+        "false_positive_count": 2,
+        "false_negative_count": 0
+      },
+      {
+        "threshold": 0.6,
+        "micro_precision": 0.9986970684039088,
+        "micro_recall": 0.999348109517601,
+        "micro_f1": 0.9990224828934506,
+        "macro_f1": 0.9989895934542031,
+        "false_positive_count": 2,
+        "false_negative_count": 1
+      },
+      {
+        "threshold": 0.7,
+        "micro_precision": 0.9993464052287582,
+        "micro_recall": 0.9967405475880052,
+        "micro_f1": 0.9980417754569191,
+        "macro_f1": 0.9979935754008191,
+        "false_positive_count": 1,
+        "false_negative_count": 5
       }
     ],
+    "false_positive_count": 1,
+    "false_negative_count": 0,
     "evaluation_protocol": "Held-out amenity-combination groups; deterministic synthetic Vietnamese query corpus. These metrics measure this generated corpus, not real-user generalization."
   },
   "dataset": {
     "path": "AI\\DATA\\amenity_search_queries.csv",
-    "total_samples": 1812,
+    "total_samples": 3944,
     "split_counts": {
-      "validation": 261,
-      "train": 1264,
-      "test": 287
+      "validation": 569,
+      "train": 2753,
+      "test": 622
     },
     "label_count": 12,
     "labels": [
@@ -344,10 +370,26 @@
       "khép kín"
     ],
     "amenity_count_distribution": {
-      "0": 24,
-      "1": 72,
-      "2": 396,
-      "3": 1320
+      "0": 70,
+      "1": 156,
+      "2": 858,
+      "3": 2860
+    },
+    "duplicate_query_count": 0,
+    "cross_split_overlap_count": 0,
+    "label_support": {
+      "wifi": 871,
+      "điều hòa": 871,
+      "nóng lạnh": 871,
+      "chỗ để xe": 871,
+      "máy giặt": 871,
+      "tủ lạnh": 871,
+      "ban công": 871,
+      "wc riêng": 871,
+      "bếp": 871,
+      "giường": 871,
+      "tủ quần áo": 871,
+      "khép kín": 871
     },
     "protocol": "Exhaustive zero-, one-, two-, and three-amenity combinations with varied Vietnamese query forms; splits are disjoint by combination group."
   }

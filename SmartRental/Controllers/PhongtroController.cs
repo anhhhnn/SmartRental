@@ -19,19 +19,22 @@ namespace SmartRental.Controllers
         private readonly AiSearchService _aiSearchService;
         private readonly RecommendationService _recommendationService;
         private readonly GeoDistanceService _geoDistanceService;
+        private readonly RecommendationChangeTracker _recommendationChangeTracker;
 
         public PhongtroController(
             ApplicationDbContext context,
             UserManager<ApplicationUser> userManager,
             AiSearchService aiSearchService,
             RecommendationService recommendationService,
-            GeoDistanceService geoDistanceService)
+            GeoDistanceService geoDistanceService,
+            RecommendationChangeTracker recommendationChangeTracker)
         {
             _context = context;
             _userManager = userManager;
             _aiSearchService = aiSearchService;
             _recommendationService = recommendationService;
             _geoDistanceService = geoDistanceService;
+            _recommendationChangeTracker = recommendationChangeTracker;
         }
 
         public async Task<IActionResult> Index(
@@ -47,6 +50,7 @@ namespace SmartRental.Controllers
        string? sort,
        int page = 1,
        string? aiQuery = null,
+       bool recommendations = false,
        CancellationToken cancellationToken = default)
         {
             var phongtros = _context.Phongtros
@@ -142,12 +146,45 @@ namespace SmartRental.Controllers
                         }
                         else
                         {
-                            foreach (var amenityId in amenityIds.Select(id => id!.Value))
+                            var resolvedAmenityIds = amenityIds.Select(id => id!.Value).ToList();
+                            if (aiResult.AmenityMatchMode == "any")
                             {
-                                var id = amenityId;
                                 phongtros = phongtros.Where(p =>
-                                    p.PhongTienNghis.Any(pt => pt.TienNghiId == id));
+                                    p.PhongTienNghis.Any(pt => resolvedAmenityIds.Contains(pt.TienNghiId)));
                             }
+                            else
+                            {
+                                foreach (var amenityId in resolvedAmenityIds)
+                                {
+                                    var id = amenityId;
+                                    phongtros = phongtros.Where(p =>
+                                        p.PhongTienNghis.Any(pt => pt.TienNghiId == id));
+                                }
+                            }
+                        }
+                    }
+
+                    var excludedAmenities = aiResult.ExcludedAmenities
+                        .Where(name => !string.IsNullOrWhiteSpace(name))
+                        .Select(NormalizeSearchText)
+                        .Distinct()
+                        .ToList();
+
+                    if (excludedAmenities.Count > 0)
+                    {
+                        var amenities = await _context.TienNghis
+                            .AsNoTracking()
+                            .Select(item => new { item.Id, item.TenTienNghi })
+                            .ToListAsync(cancellationToken);
+                        var excludedIds = amenities
+                            .Where(item => excludedAmenities.Contains(NormalizeSearchText(item.TenTienNghi)))
+                            .Select(item => item.Id)
+                            .ToList();
+                        foreach (var excludedId in excludedIds)
+                        {
+                            var id = excludedId;
+                            phongtros = phongtros.Where(p =>
+                                !p.PhongTienNghis.Any(pt => pt.TienNghiId == id));
                         }
                     }
                 }
@@ -318,7 +355,8 @@ namespace SmartRental.Controllers
             await SetFavoriteRoomIdsAsync();
 
             var hasActiveSearchOrFilter =
-                !string.IsNullOrWhiteSpace(search)
+                !recommendations
+                && (!string.IsNullOrWhiteSpace(search)
                 || !string.IsNullOrWhiteSpace(aiQuery)
                 || !string.IsNullOrWhiteSpace(khuVuc)
                 || minPrice.HasValue
@@ -328,7 +366,7 @@ namespace SmartRental.Controllers
                 || soNguoi.HasValue
                 || status.HasValue
                 || tienNghiIds is { Count: > 0 }
-                || page > 1;
+                || page > 1);
 
             var (recommendedRooms, recommendation) = hasActiveSearchOrFilter
                 ? (Array.Empty<Phongtro>(), null)
@@ -351,7 +389,8 @@ namespace SmartRental.Controllers
                     ?? new Dictionary<int, RecommendationItem>(),
                 ShowRecommendations = !hasActiveSearchOrFilter && recommendedRooms.Count > 0,
                 RecommendationColdStart = recommendation?.ColdStart ?? false,
-                RecommendationModel = recommendation?.Model
+                RecommendationModel = recommendation?.Model,
+                RecommendationProfile = recommendation?.Profile
             });
         }
 
@@ -404,6 +443,7 @@ namespace SmartRental.Controllers
             {
                 _context.YeuThichs.Remove(yeuThich);
                 await _context.SaveChangesAsync();
+                _recommendationChangeTracker.MarkUserDirty(currentUserId);
             }
 
             return RedirectToLocalOrAction(returnUrl, nameof(YeuThichCuaToi), null);
@@ -673,6 +713,7 @@ namespace SmartRental.Controllers
                 NgayDanhGia = DateTime.UtcNow
             });
             await _context.SaveChangesAsync();
+            _recommendationChangeTracker.MarkUserDirty(currentUserId);
             TempData["Success"] = "Đã gửi đánh giá.";
             return RedirectToAction(nameof(Details), new { id = phongtroId });
         }
@@ -695,6 +736,7 @@ namespace SmartRental.Controllers
             review.NoiDung = string.IsNullOrWhiteSpace(noiDung) ? null : noiDung.Trim();
             review.NgayCapNhat = DateTime.UtcNow;
             await _context.SaveChangesAsync();
+            _recommendationChangeTracker.MarkUserDirty(currentUserId);
             TempData["Success"] = "Đã cập nhật đánh giá.";
             return RedirectToAction(nameof(Details), new { id = phongtroId });
         }
@@ -712,6 +754,7 @@ namespace SmartRental.Controllers
             if (targetUserId != currentUserId && !User.IsInRole(AppRoles.Admin)) return Forbid();
             _context.DanhGias.Remove(review);
             await _context.SaveChangesAsync();
+            _recommendationChangeTracker.MarkUserDirty(targetUserId);
             TempData["Success"] = "Đã xóa đánh giá.";
             return RedirectToAction(nameof(Details), new { id = phongtroId });
         }
@@ -971,6 +1014,7 @@ namespace SmartRental.Controllers
             }
 
 
+            _recommendationChangeTracker.MarkCatalogDirty();
             return RedirectToAction(
                 nameof(Index)
             );
@@ -1176,6 +1220,7 @@ namespace SmartRental.Controllers
                 throw;
             }
 
+            _recommendationChangeTracker.MarkCatalogDirty();
             return RedirectToAction(nameof(Index));
         }
 
@@ -1290,6 +1335,7 @@ namespace SmartRental.Controllers
             _context.Phongtros.Remove(phongtro);
 
             await _context.SaveChangesAsync();
+            _recommendationChangeTracker.MarkCatalogDirty();
 
             return RedirectToAction(nameof(Index));
         }
@@ -1347,6 +1393,11 @@ namespace SmartRental.Controllers
             }
 
             const int topN = 8;
+            await _recommendationService.SyncLatestAsync(
+                _context,
+                _recommendationChangeTracker,
+                userId,
+                cancellationToken);
             var recommendation = await _recommendationService.GetRecommendationsAsync(
                 userId,
                 topN,
@@ -1361,7 +1412,33 @@ namespace SmartRental.Controllers
 
             if (orderedIds.Count == 0)
             {
-                return (Array.Empty<Phongtro>(), recommendation);
+                // Graceful local fallback when FastAPI is unavailable or has no
+                // candidates. Keep hidden and previously viewed rooms excluded.
+                var seenRoomIds = await _context.LichSuXems
+                    .AsNoTracking()
+                    .Where(item => item.UserId == userId)
+                    .Select(item => item.PhongtroId)
+                    .ToListAsync(cancellationToken);
+
+                orderedIds = await _context.Phongtros
+                    .AsNoTracking()
+                    .Where(room => room.IsVisible && !seenRoomIds.Contains(room.Id))
+                    .OrderByDescending(room => room.YeuThichs.Count)
+                    .ThenByDescending(room => room.DanhGias
+                        .Select(review => (double?)review.SoSao)
+                        .Average() ?? 0)
+                    .ThenByDescending(room => room.LichSuXems
+                        .Select(history => (long?)history.SoLanXem)
+                        .Sum() ?? 0)
+                    .ThenBy(room => room.Id)
+                    .Select(room => room.Id)
+                    .Take(topN)
+                    .ToListAsync(cancellationToken);
+
+                if (orderedIds.Count == 0)
+                {
+                    return (Array.Empty<Phongtro>(), recommendation);
+                }
             }
 
             var rooms = await _context.Phongtros
@@ -1418,6 +1495,7 @@ namespace SmartRental.Controllers
             }
 
             await _context.SaveChangesAsync();
+            _recommendationChangeTracker.MarkUserDirty(currentUserId);
         }
 
         private IActionResult RedirectToLocalOrAction(
